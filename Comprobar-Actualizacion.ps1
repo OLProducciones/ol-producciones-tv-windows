@@ -1,7 +1,8 @@
 ﻿# Busca la última versión de Ol Producciones TV para Windows y la instala sola, sin preguntas.
+# Consulta ligera: lee un archivo JSON crudo del repositorio (no gasta el límite de la API de GitHub).
 param([switch]$Manual)
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
-$Repo = 'OLProducciones/ol-producciones-tv-windows'
+$JsonUrl = 'https://raw.githubusercontent.com/OLProducciones/ol-producciones-tv-windows/main/version-windows.json'
 $Dir = $PSScriptRoot
 $Version = '1.15'
 try { $Version = (Get-Content (Join-Path $Dir 'version.txt') -Raw).Trim() } catch {}
@@ -17,28 +18,17 @@ function EsMasNueva($tag, $actual) {
     return $false
 }
 
-function UltimaVersion {
-    $motivo = ''
+# No actualizar si el programa está abierto: si está en uso (viendo un canal), no lo interrumpimos.
+if (-not $Manual) {
     try {
-        $resp = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers @{ 'User-Agent' = 'OlProduccionesTV' } -TimeoutSec 15
-        $asset = $resp.assets | Where-Object { $_.name -like '*.exe' } | Select-Object -First 1
-        $url = if ($asset) { $asset.browser_download_url } else { "https://github.com/$Repo/releases/download/$($resp.tag_name)/ol-producciones-tv-instalador.exe" }
-        return @{ Tag = $resp.tag_name; Url = $url; Nombre = 'ol-producciones-tv-instalador.exe' }
-    } catch { $motivo = $_.Exception.Message }
-    try {
-        $rq = [Net.HttpWebRequest]::Create("https://github.com/$Repo/releases/latest")
-        $rq.AllowAutoRedirect = $false; $rq.UserAgent = 'OlProduccionesTV'; $rq.Timeout = 15000
-        $rs = $rq.GetResponse()
-        $loc = $rs.Headers['Location']; $rs.Close()
-        if (-not $loc -or $loc -notmatch '/tag/(.+)$') { throw 'la página de versiones no indicó la última versión' }
-        $tag = $Matches[1]
-        return @{ Tag = $tag; Url = "https://github.com/$Repo/releases/download/$tag/ol-producciones-tv-instalador.exe"; Nombre = 'ol-producciones-tv-instalador.exe' }
-    } catch { throw "Probé dos caminos: $motivo / $($_.Exception.Message)" }
+        $enUso = Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'msedge*' -and $_.CommandLine -and $_.CommandLine -like '*tv.html*' } | Select-Object -First 1
+        if ($enUso) { exit 0 }
+    } catch {}
 }
 
 try {
-    $u = UltimaVersion
-    $tag = $u.Tag
+    $info = Invoke-RestMethod -Uri $JsonUrl -Headers @{ 'User-Agent' = 'OlProduccionesTV'; 'Cache-Control' = 'no-cache' } -TimeoutSec 15
+    $tag = [string]$info.version
     if (-not (EsMasNueva $tag $Version)) {
         if ($Manual) {
             Add-Type -AssemblyName System.Windows.Forms
@@ -46,13 +36,19 @@ try {
         }
         exit 0
     }
-    try { (New-Object -ComObject SAPI.SpVoice).Speak("Ol Producciones TV encontró la versión nueva $($tag -replace '[^0-9.]', '') y la está descargando. Cuando termine, el programa se cerrará un momento y volverá a abrir solo, ya actualizado.", 0) | Out-Null } catch {}
-    $destino = Join-Path $env:TEMP $u.Nombre
-    Invoke-WebRequest -Uri $u.Url -OutFile $destino -TimeoutSec 300 -UseBasicParsing
+    $url = [string]$info.url
+    if (-not $url) { exit 0 }
+    try { (New-Object -ComObject SAPI.SpVoice).Speak("Ol Producciones TV encontró la versión nueva $tag y la está descargando. Cuando termine, el programa se cerrará un momento y volverá a abrir solo, ya actualizado.", 0) | Out-Null } catch {}
+    $destino = Join-Path $env:TEMP ([IO.Path]::GetFileName($url))
+    Invoke-WebRequest -Uri $url -OutFile $destino -TimeoutSec 300 -UseBasicParsing
+    if ($info.sha256) {
+        $real = (Get-FileHash -Algorithm SHA256 $destino).Hash.ToLower()
+        if ($real -ne ([string]$info.sha256).ToLower()) { exit 0 }
+    }
     Start-Process -FilePath $destino -WindowStyle Hidden
 } catch {
     if ($Manual) {
         Add-Type -AssemblyName System.Windows.Forms
-        [void][System.Windows.Forms.MessageBox]::Show("No se pudo buscar o descargar la actualización. $($_.Exception.Message). Si tu internet funciona, puede ser un bloqueo temporal de GitHub; inténtalo de nuevo en unos minutos.", 'Ol Producciones TV', 'OK', 'Error')
+        [void][System.Windows.Forms.MessageBox]::Show('No se pudo buscar actualizaciones. Revisa tu conexión a internet.', 'Ol Producciones TV', 'OK', 'Error')
     }
 }

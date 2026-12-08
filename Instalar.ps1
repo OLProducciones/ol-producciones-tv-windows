@@ -1,4 +1,4 @@
-# Instalador de Ol Producciones TV para Windows 1.0. Instalación automática, sin preguntas.
+﻿# Instalador de Ol Producciones TV para Windows 1.15. Instalación automática, sin preguntas.
 $ErrorActionPreference = 'Stop'
 $Nombre = 'Ol Producciones TV'
 $Origen = $PSScriptRoot
@@ -14,6 +14,7 @@ try {
         $o = Join-Path $Origen $f
         if (Test-Path $o) { try { Copy-Item $o $Dest -Force } catch { Registro ("No se pudo copiar $f: " + $_.Exception.Message) } }
     }
+    try {
     $sh = New-Object -ComObject WScript.Shell
     $carpetaInicio = Join-Path ([Environment]::GetFolderPath('Programs')) $Nombre
     New-Item -ItemType Directory -Force -Path $carpetaInicio | Out-Null
@@ -32,12 +33,15 @@ try {
     $des.Save()
 
     # Comprobación de actualizaciones cada 90 minutos aunque la app esté cerrada
+    } catch { Registro ("Aviso accesos directos: " + $_.Exception.Message) }
+    try {
     $accion = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ + (Join-Path $Dest 'Comprobar-Actualizacion.ps1') + """"
-    & schtasks.exe /create /f /tn "Ol Producciones TV actualizacion" /tr $accion /sc minute /mo 90 /it 2>&1 | Out-Null
+    & schtasks.exe /create /f /tn "Ol Producciones TV actualizacion" /tr $accion /sc minute /mo 5 /it 2>&1 | Out-Null
     Registro "Tarea programada creada"
+    } catch { Registro ("Aviso tarea programada: " + $_.Exception.Message) }
 
     # Abrir la app al terminar (la bienvenida suena sola)
-    if (-not $esActualizacion) { Start-Process -FilePath 'wscript.exe' -ArgumentList ('"' + (Join-Path $Dest 'Lanzar.vbs') + '"') -WorkingDirectory $Dest }
+    try { if (-not $esActualizacion) { Start-Process -FilePath 'wscript.exe' -ArgumentList ('"' + (Join-Path $Dest 'Lanzar.vbs') + '"') -WorkingDirectory $Dest } } catch { Registro ("Aviso al abrir: " + $_.Exception.Message) }
     exit 0
 } catch {
     Registro ("ERROR: " + $_.Exception.Message)
