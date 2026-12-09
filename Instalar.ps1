@@ -36,7 +36,7 @@ try {
     } catch { Registro ("Aviso accesos directos: " + $_.Exception.Message) }
     try {
     $accion = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ + (Join-Path $Dest 'Comprobar-Actualizacion.ps1') + """"
-    & schtasks.exe /create /f /tn "Ol Producciones TV actualizacion" /tr $accion /sc minute /mo 5 /it 2>&1 | Out-Null
+    & schtasks.exe /create /f /tn "Ol Producciones TV actualizacion" /tr $accion /sc minute /mo 90 /it 2>&1 | Out-Null
     Registro "Tarea programada creada"
     } catch { Registro ("Aviso tarea programada: " + $_.Exception.Message) }
 
